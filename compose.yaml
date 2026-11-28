@@ -1,0 +1,15 @@
+services:
+  gitsync:
+    build:
+      context: .
+      dockerfile: Containerfile
+    container_name: gitsync
+    ports:
+      - "8000:8000"
+    environment:
+      DATA_DIR: /data
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-60}
+    volumes:
+      - ./data:/data:Z
+    restart: unless-stopped
