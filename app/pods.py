@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
@@ -126,6 +127,7 @@ def repo_info(owner: str, repo: str) -> tuple[dict[str, Any], Path]:
     return dict(row), mirror
 
 
+@contextmanager
 def with_source(owner: str, repo: str):
     info, path = repo_info(owner, repo)
     if info["mode"] == "source":
@@ -299,7 +301,7 @@ def source_files(owner: str, repo: str, _: str = Depends(require_admin)):
 def push_to_pods(payload: PushRequest, _: str = Depends(require_admin)):
     folder = stack_path(payload.stack, create=True)
     selected = list(dict.fromkeys(payload.selected_paths))
-    exceptions = {str(safe_relative(p)) for p in payload.exception_paths}
+    exceptions = {str(safe_relative(p)).rstrip("/") for p in payload.exception_paths}
     if not selected:
         raise HTTPException(400, "Select at least one file to push")
     with_source(payload.owner, payload.repo) as source:
@@ -309,7 +311,8 @@ def push_to_pods(payload: PushRequest, _: str = Depends(require_admin)):
             raise HTTPException(400, f"Selected files are not in the synced repository: {', '.join(missing[:10])}")
         if len(selected) > 1000:
             raise HTTPException(413, "Too many files selected")
-        selected = [p for p in selected if p not in exceptions]
+        skipped = [p for p in selected if any(p == e or p.startswith(e + "/") for e in exceptions)]
+        selected = [p for p in selected if p not in skipped]
         if not selected:
             raise HTTPException(400, "Every selected file is in the exception list")
         old_compose = compose_path(folder)
@@ -372,4 +375,4 @@ def push_to_pods(payload: PushRequest, _: str = Depends(require_admin)):
                     except Exception:
                         pass
                 raise
-    return {"success": True, "stack": payload.stack, "files_pushed": selected, "exceptions_skipped": sorted(exceptions)}
+    return {"success": True, "stack": payload.stack, "files_pushed": selected, "exceptions_skipped": skipped}
