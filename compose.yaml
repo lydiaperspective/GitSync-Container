@@ -8,8 +8,15 @@ services:
       - "8000:8000"
     environment:
       DATA_DIR: /data
+      PODS_DIR: /var/lydsrv/Pods
+      PODMAN_HOST: unix:///run/podman/podman.sock
+      CONTAINER_HOST: unix:///run/podman/podman.sock
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SYNC_INTERVAL_MINUTES: ${SYNC_INTERVAL_MINUTES:-60}
+      GITSYNC_ADMIN_USER: ${GITSYNC_ADMIN_USER:-admin}
+      GITSYNC_ADMIN_PASSWORD: ${GITSYNC_ADMIN_PASSWORD:?Set GITSYNC_ADMIN_PASSWORD in .env}
     volumes:
-      - ./data:/data:Z
+      - /var/lydsrv/Storage/gitsync/data:/data:Z
+      - /var/lydsrv/Pods:/var/lydsrv/Pods:Z
+      - ${PODMAN_SOCKET:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock
     restart: unless-stopped
