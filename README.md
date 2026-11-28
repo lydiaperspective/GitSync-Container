@@ -95,6 +95,7 @@ Changes to Compose and `.env` are saved to disk; use the stack controls or Push 
 | `PODMAN_SOCKET` | Host socket path mounted at `/run/podman/podman.sock` |
 | `GITSYNC_ADMIN_USER` | Pod manager HTTP Basic username |
 | `GITSYNC_ADMIN_PASSWORD` | Required password to unlock Pod manager routes |
+| `GITSYNC_BIND_ADDRESS` | Host bind address for the web UI; defaults to `127.0.0.1` |
 
 ## API
 
