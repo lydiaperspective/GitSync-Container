@@ -5,6 +5,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from app import main
 
 
@@ -17,6 +19,56 @@ class RepoValidationTests(unittest.TestCase):
         for value in ("https://gitlab.com/octo/demo", "../demo", "octo/../secret", "octo"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 main.RepoIn(url=value)
+
+
+class SyncToggleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_data, self.old_backups, self.old_db = main.DATA, main.BACKUPS, main.DB
+        root = Path(self.temp.name)
+        main.DATA, main.BACKUPS, main.DB = root, root / "backups", root / "gitsync.sqlite3"
+        main.init_db()
+        with main.db() as con:
+            cur = con.execute(
+                """INSERT INTO repositories(owner,name,sync_source,sync_release,created_at)
+                   VALUES('octo','demo',1,0,?)""",
+                (main.utcnow(),),
+            )
+            self.repo_id = cur.lastrowid
+
+    def tearDown(self):
+        main.DATA, main.BACKUPS, main.DB = self.old_data, self.old_backups, self.old_db
+        self.temp.cleanup()
+
+    def test_sync_all_with_releases_disabled_queues_repository_only(self):
+        with patch.object(main, "queue_sync") as queue:
+            result = main.trigger_sync(self.repo_id, "all")
+        self.assertEqual(result, {"queued": ["repository"]})
+        queue.assert_called_once_with(self.repo_id, "repository")
+
+    def test_explicit_release_sync_is_rejected_when_disabled(self):
+        with patch.object(main, "queue_sync") as queue:
+            with self.assertRaises(HTTPException) as raised:
+                main.trigger_sync(self.repo_id, "release")
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn("Release syncing is disabled", raised.exception.detail)
+        queue.assert_not_called()
+
+    def test_sync_all_with_both_types_disabled_returns_clear_error(self):
+        with main.db() as con:
+            con.execute("UPDATE repositories SET sync_source=0,sync_release=0 WHERE id=?", (self.repo_id,))
+        with patch.object(main, "queue_sync") as queue:
+            with self.assertRaises(HTTPException) as raised:
+                main.trigger_sync(self.repo_id, "all")
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail, "Both sync types are disabled")
+        queue.assert_not_called()
+
+    def test_repository_sync_can_run_when_release_sync_is_disabled(self):
+        with patch.object(main, "queue_sync") as queue:
+            result = main.trigger_sync(self.repo_id, "repository")
+        self.assertEqual(result, {"queued": ["repository"]})
+        queue.assert_called_once_with(self.repo_id, "repository")
 
 
 class FilesystemSafetyTests(unittest.TestCase):

@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Literal
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -167,7 +167,6 @@ def sync_source(repo: sqlite3.Row, dest: Path) -> None:
             with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
                 for info in archive.infolist():
                     item = PurePosixPath(info.filename)
-                    # Drop GitHub's generated root directory and reject traversal/symlinks.
                     parts = item.parts[1:]
                     if not parts:
                         continue
@@ -269,7 +268,6 @@ def queue_sync(repo_id: int, kind: str) -> None:
 
 def scheduler(stop: threading.Event) -> None:
     while not stop.wait(15):
-        now = time.time()
         with db() as con:
             rows = con.execute("SELECT * FROM repositories WHERE enabled=1").fetchall()
             setting = con.execute("SELECT value FROM settings WHERE key='interval_minutes'").fetchone()
@@ -300,6 +298,7 @@ async def lifespan(_: FastAPI):
     yield
     stop.set()
     worker.join(timeout=2)
+
 
 app = FastAPI(title="GitSync Container", version="1.0.0", lifespan=lifespan)
 
@@ -359,11 +358,25 @@ def delete_repo(repo_id: int):
 def trigger_sync(repo_id: int, kind: Literal["repository", "release", "all"]):
     with db() as con: row = con.execute("SELECT * FROM repositories WHERE id=?", (repo_id,)).fetchone()
     if not row: raise HTTPException(404, "Repository not found")
-    kinds = ["repository", "release"] if kind == "all" else [kind]
+
+    # "Sync now" requests "all", but only enabled sync types should be queued.
+    # Explicit requests for a disabled type are rejected rather than silently
+    # running work that the user turned off in the repository settings.
     if kind == "all":
         kinds = (["repository"] if row["sync_source"] else []) + (["release"] if row["sync_release"] else [])
-    if not kinds: raise HTTPException(400, "Both sync types are disabled")
-    for item in kinds: queue_sync(repo_id, item)
+    elif kind == "repository":
+        if not row["sync_source"]:
+            raise HTTPException(409, "Repository backup is disabled for this repository")
+        kinds = ["repository"]
+    else:
+        if not row["sync_release"]:
+            raise HTTPException(409, "Release syncing is disabled for this repository")
+        kinds = ["release"]
+
+    if not kinds:
+        raise HTTPException(400, "Both sync types are disabled")
+    for item in kinds:
+        queue_sync(repo_id, item)
     return {"queued": kinds}
 
 
