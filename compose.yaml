@@ -17,6 +17,6 @@ services:
       GITSYNC_ADMIN_PASSWORD: ${GITSYNC_ADMIN_PASSWORD:?Set GITSYNC_ADMIN_PASSWORD in .env}
     volumes:
       - /var/lydsrv/Storage/gitsync/data:/data:Z
-      - /var/lydsrv/Pods:/var/lydsrv/Pods:Z
+      - /var/lydsrv/Pods:/var/lydsrv/Pods:z
       - ${PODMAN_SOCKET:-/run/user/1000/podman/podman.sock}:/run/podman/podman.sock
     restart: unless-stopped
