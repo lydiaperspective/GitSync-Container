@@ -1,6 +1,6 @@
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data PODS_DIR=/var/lydsrv/Pods PODMAN_HOST=unix:///run/podman/podman.sock CONTAINER_HOST=unix:///run/podman/podman.sock
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates podman && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
