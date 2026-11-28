@@ -313,7 +313,7 @@ def stack_action(stack: str, action: Literal["up", "down", "start", "stop", "res
 
 @router.get("/sources/{owner}/{repo}/files")
 def source_files(owner: str, repo: str, _: str = Depends(require_admin)):
-    with_source(owner, repo) as source:
+    with with_source(owner, repo) as source:
         return {"files": list_source_files(source)}
 
 
@@ -324,7 +324,7 @@ def push_to_pods(payload: PushRequest, _: str = Depends(require_admin)):
     exceptions = {str(safe_relative(p)).rstrip("/") for p in payload.exception_paths}
     if not selected:
         raise HTTPException(400, "Select at least one file to push")
-    with_source(payload.owner, payload.repo) as source:
+    with with_source(payload.owner, payload.repo) as source:
         files = {item["path"] for item in list_source_files(source)}
         missing = sorted(set(selected) - files)
         if missing:
