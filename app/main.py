@@ -23,6 +23,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+from .pods import router as pods_router
 
 DATA = Path(os.environ.get("DATA_DIR", "./data")).resolve()
 BACKUPS = DATA / "backups"
@@ -301,7 +302,8 @@ async def lifespan(_: FastAPI):
     stop.set()
     worker.join(timeout=2)
 
-app = FastAPI(title="GitSync Container", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="GitSync Container", version="1.1.0", lifespan=lifespan)
+app.include_router(pods_router)
 
 
 def repo_dict(row: sqlite3.Row) -> dict:
@@ -388,6 +390,11 @@ def set_settings(payload: SettingsIn):
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+
+@app.get("/pods")
+def pods_page():
+    return FileResponse(Path(__file__).parent / "static" / "pods.html")
 
 
 @app.get("/")
