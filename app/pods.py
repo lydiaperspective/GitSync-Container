@@ -210,6 +210,26 @@ def pod_status(_: str = Depends(require_admin)):
     return {"containers": containers, "pods": pods}
 
 
+
+ENTITY_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+
+
+@router.post("/workloads/pods/{pod_id}/action/{action}")
+def pod_action(pod_id: str, action: Literal["start", "stop", "restart"], _: str = Depends(require_admin)):
+    if not ENTITY_RE.fullmatch(pod_id):
+        raise HTTPException(400, "Invalid Podman pod identifier")
+    output = command([PODMAN, "--remote", "pod", action, pod_id])
+    return {"success": True, "action": action, "output": output[-2000:]}
+
+
+@router.post("/workloads/containers/{container_id}/action/{action}")
+def container_action(container_id: str, action: Literal["start", "stop", "restart"], _: str = Depends(require_admin)):
+    if not ENTITY_RE.fullmatch(container_id):
+        raise HTTPException(400, "Invalid Podman container identifier")
+    output = command([PODMAN, "--remote", action, container_id])
+    return {"success": True, "action": action, "output": output[-2000:]}
+
+
 @router.get("/stacks")
 def list_stacks(_: str = Depends(require_admin)):
     PODS.mkdir(parents=True, exist_ok=True)
