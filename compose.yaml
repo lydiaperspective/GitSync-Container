@@ -5,7 +5,7 @@ services:
       dockerfile: Containerfile
     container_name: gitsync
     ports:
-      - "8000:8000"
+      - "${GITSYNC_BIND_ADDRESS:-127.0.0.1}:8000:8000"
     environment:
       DATA_DIR: /data
       PODS_DIR: /var/lydsrv/Pods
