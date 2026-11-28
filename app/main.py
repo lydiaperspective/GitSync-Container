@@ -361,11 +361,21 @@ def delete_repo(repo_id: int):
 def trigger_sync(repo_id: int, kind: Literal["repository", "release", "all"]):
     with db() as con: row = con.execute("SELECT * FROM repositories WHERE id=?", (repo_id,)).fetchone()
     if not row: raise HTTPException(404, "Repository not found")
-    kinds = ["repository", "release"] if kind == "all" else [kind]
+    # Keep repository and release settings independent for both automatic and manual sync.
     if kind == "all":
         kinds = (["repository"] if row["sync_source"] else []) + (["release"] if row["sync_release"] else [])
-    if not kinds: raise HTTPException(400, "Both sync types are disabled")
-    for item in kinds: queue_sync(repo_id, item)
+    elif kind == "repository":
+        if not row["sync_source"]:
+            raise HTTPException(409, "Repository backup is disabled for this repository")
+        kinds = ["repository"]
+    else:
+        if not row["sync_release"]:
+            raise HTTPException(409, "Release syncing is disabled for this repository")
+        kinds = ["release"]
+    if not kinds:
+        raise HTTPException(400, "Both sync types are disabled")
+    for item in kinds:
+        queue_sync(repo_id, item)
     return {"queued": kinds}
 
 
