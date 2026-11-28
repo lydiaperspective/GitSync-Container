@@ -88,5 +88,48 @@ class FilesystemSafetyTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in root.iterdir()), ["previous.bin"])
 
 
+
+class SyncToggleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old = (main.DATA, main.BACKUPS, main.DB)
+        root = Path(self.temp.name)
+        main.DATA, main.BACKUPS, main.DB = root, root / "backups", root / "gitsync.sqlite3"
+        main.init_db()
+        with main.db() as con:
+            cur = con.execute(
+                "INSERT INTO repositories(owner,name,sync_source,sync_release,created_at) VALUES('octo','demo',1,0,?)",
+                (main.utcnow(),),
+            )
+            self.repo_id = cur.lastrowid
+
+    def tearDown(self):
+        main.DATA, main.BACKUPS, main.DB = self.old
+        self.temp.cleanup()
+
+    def test_sync_all_queues_repository_only_when_release_is_disabled(self):
+        with patch.object(main, "queue_sync") as queue:
+            result = main.trigger_sync(self.repo_id, "all")
+        self.assertEqual(result, {"queued": ["repository"]})
+        queue.assert_called_once_with(self.repo_id, "repository")
+
+    def test_explicit_disabled_release_sync_is_rejected(self):
+        from fastapi import HTTPException
+        with patch.object(main, "queue_sync") as queue:
+            with self.assertRaises(HTTPException) as error:
+                main.trigger_sync(self.repo_id, "release")
+        self.assertEqual(error.exception.status_code, 409)
+        queue.assert_not_called()
+
+    def test_both_disabled_returns_clear_error(self):
+        from fastapi import HTTPException
+        with main.db() as con:
+            con.execute("UPDATE repositories SET sync_source=0,sync_release=0 WHERE id=?", (self.repo_id,))
+        with patch.object(main, "queue_sync"):
+            with self.assertRaises(HTTPException) as error:
+                main.trigger_sync(self.repo_id, "all")
+        self.assertEqual(error.exception.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

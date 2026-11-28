@@ -23,6 +23,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
+from .pods import router as pods_router
 
 DATA = Path(os.environ.get("DATA_DIR", "./data")).resolve()
 BACKUPS = DATA / "backups"
@@ -301,7 +302,8 @@ async def lifespan(_: FastAPI):
     stop.set()
     worker.join(timeout=2)
 
-app = FastAPI(title="GitSync Container", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="GitSync Container", version="1.1.0", lifespan=lifespan)
+app.include_router(pods_router)
 
 
 def repo_dict(row: sqlite3.Row) -> dict:
@@ -359,11 +361,21 @@ def delete_repo(repo_id: int):
 def trigger_sync(repo_id: int, kind: Literal["repository", "release", "all"]):
     with db() as con: row = con.execute("SELECT * FROM repositories WHERE id=?", (repo_id,)).fetchone()
     if not row: raise HTTPException(404, "Repository not found")
-    kinds = ["repository", "release"] if kind == "all" else [kind]
+    # Keep repository and release settings independent for both automatic and manual sync.
     if kind == "all":
         kinds = (["repository"] if row["sync_source"] else []) + (["release"] if row["sync_release"] else [])
-    if not kinds: raise HTTPException(400, "Both sync types are disabled")
-    for item in kinds: queue_sync(repo_id, item)
+    elif kind == "repository":
+        if not row["sync_source"]:
+            raise HTTPException(409, "Repository backup is disabled for this repository")
+        kinds = ["repository"]
+    else:
+        if not row["sync_release"]:
+            raise HTTPException(409, "Release syncing is disabled for this repository")
+        kinds = ["release"]
+    if not kinds:
+        raise HTTPException(400, "Both sync types are disabled")
+    for item in kinds:
+        queue_sync(repo_id, item)
     return {"queued": kinds}
 
 
@@ -388,6 +400,11 @@ def set_settings(payload: SettingsIn):
 
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
+
+
+@app.get("/pods")
+def pods_page():
+    return FileResponse(Path(__file__).parent / "static" / "pods.html")
 
 
 @app.get("/")
